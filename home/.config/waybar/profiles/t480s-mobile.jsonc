@@ -102,7 +102,7 @@
           ""
         ]
       },
-      "on-click": "pulseaudio-control togmute"
+      "on-click": "~/.dotfiles/bin/audio-control out_mute_toggle"
     }
   }
 ]

@@ -28,7 +28,7 @@ print_missing() {
   local cmd="    ln -s ${to} ${from}"
 
   echo -ne "\e[31m"
-  printf "%s %-60s %-60s\n" "${type}" "${missing}" "${to}"
+  printf "%s %-60s %-60s\n" "${type}" "${from}" "${to}"
   echo -ne "\e[0m"
   echo -ne "\e[33m"
   echo "Use this command to create:"
@@ -43,13 +43,6 @@ print_missing() {
 
 print_removed() {
   local removed_item="${1}"
-  local type=F
-
-  if [ -d "${removed_item}" ]; then
-    type=D
-  fi
-
-  local cmd="    ln -s ${to} ${from}"
 
   echo -ne "\e[31m"
   printf "%s does not exist in dotfiles\n" "${removed_item}"
@@ -73,20 +66,31 @@ list_tracked_dotfiles() {
   done
 }
 
+is_tracked_path() {
+  local path="${1#./}"
+  local item
+
+  for item in $( cat tracked ); do
+    if [ "${path}" = "${item}" ] || [[ "${path}" == "${item}"/* ]]; then
+      return 0
+    fi
+  done
+
+  return 1
+}
+
 list_untracked_dotfiles() {
-  local tmp_file=$( mktemp )
-  local tmp_file2=$( mktemp )
+  local tmp_file
+  tmp_file=$( mktemp )
+  local path
 
   # List all files belonging to home directory
   # These files are expected to be tracked.
-  ( cd home && find -type f ) >> "${tmp_file}"
-  ( cd home && find -type l ) >> "${tmp_file}"
-
-  # Remove all files that are tracked or belong to a tracked directory
-  for item in $( cat tracked ); do 
-    cp -f "${tmp_file}" "${tmp_file2}"
-    grep -v "/$item" "${tmp_file2}" > "${tmp_file}"
-  done
+  while IFS= read -r path; do
+    if ! is_tracked_path "${path}"; then
+      echo "${path}" >> "${tmp_file}"
+    fi
+  done < <( cd home && find \( -type f -o -type l \) )
 
   # If there are any files left, they are untracked
   if [ -s "${tmp_file}" ]; then
@@ -98,7 +102,7 @@ list_untracked_dotfiles() {
     cat "${tmp_file}"
   fi
 
-  rm "${tmp_file}" "${tmp_file2}"
+  rm "${tmp_file}"
 }
 
 main() {

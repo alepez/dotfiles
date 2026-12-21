@@ -3,8 +3,12 @@
 if [ -z "${DOTFILES_ENV_SET}" ]; then
   export DOTFILES_ENV_SET=1
 
-  # TODO Why is this needed now? I'm sure this wasn't needed before 479ee15. May be a bug in systemd, lightdm or dbus
-  export DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus
+  # Some session starters leave DBUS_SESSION_BUS_ADDRESS unset.
+  if [ -n "${XDG_RUNTIME_DIR}" ]; then
+    export DBUS_SESSION_BUS_ADDRESS="unix:path=${XDG_RUNTIME_DIR}/bus"
+  else
+    export DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$(id -u)/bus"
+  fi
 
   export EDITOR='nvim'
 

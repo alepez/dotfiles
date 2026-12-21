@@ -35,7 +35,6 @@ foreground = "0xc8d3f5"
 
 [env]
 TERM = "xterm-256color"
-WINIT_X11_SCALE_FACTOR = "1"
 
 [font]
 size = 13 # FONT_SIZE_HERE_FOR_AUTOMATIC_EDITING

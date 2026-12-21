@@ -22,17 +22,13 @@ export ZSH_CUSTOM=~/.dotfiles/more/zsh/oh-my-zsh
 # https://github.com/ohmyzsh/ohmyzsh/wiki/Settings#case_sensitive
 CASE_SENSITIVE="true"
 
-# Disable bi-weekly auto-update checks.
-# TODO DEPRECATED https://github.com/ohmyzsh/ohmyzsh/wiki/Settings#update-settings
-DISABLE_AUTO_UPDATE="true"
+# Disable automatic Oh My Zsh updates.
+# https://github.com/ohmyzsh/ohmyzsh/wiki/Settings#omzupdate-mode
+zstyle ':omz:update' mode disabled
 
 # Disable auto-setting terminal title.
 # https://github.com/ohmyzsh/ohmyzsh/wiki/Settings#automatic-title
 DISABLE_AUTO_TITLE="true"
-
-# Disable command auto-correction.
-# TODO Still valid? It's here since (at least) 2015. I cannot find a reference.
-DISABLE_CORRECTION="true"
 
 # Display red dots whilst waiting for completion.
 # https://github.com/ohmyzsh/ohmyzsh/wiki/Settings#completion_waiting_dots
@@ -108,10 +104,6 @@ bindkey "^[[6~" history-beginning-search-forward
 mkdir -p ~/.cache/zsh
 zstyle ':completion:*' use-cache yes
 zstyle ':completion:*' cache-path ~/.cache/zsh
-
-# Enable true color for neovim
-# TODO Still needed?
-export NVIM_TUI_ENABLE_TRUE_COLOR=1
 
 # Disable freeze/unfreeze of terminal
 # With tmux, there are better ways

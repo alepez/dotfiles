@@ -1,9 +1,7 @@
 .zshenv
-.mplayer
 .alacritty.toml
 .gitignore
 .zshrc
-.gitconfig
 .config/dunst
 .config/rofi
 .config/nvim
@@ -75,3 +73,7 @@
 .local/bin/browser-default
 .local/bin/browser-private-default
 .local/bin/ddusb
+.local/bin/hypr-monitor-wake
+.local/bin/mv-to-date-dir
+.local/bin/ns2iso
+.local/bin/re-video
