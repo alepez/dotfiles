@@ -1,0 +1,329 @@
+#!/usr/bin/env python3
+"""Convert Markdown to printer-friendly HTML and open it in the browser."""
+
+from __future__ import annotations
+
+import argparse
+import html
+import shutil
+import subprocess
+import sys
+import tempfile
+import webbrowser
+from pathlib import Path
+
+CMARK = "cmark-gfm"
+EXTENSIONS = (
+    "table",
+    "strikethrough",
+    "autolink",
+    "tasklist",
+    "footnotes",
+    "tagfilter",
+)
+
+PRINT_CSS = """\
+:root {
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html {
+  font-size: 11pt;
+}
+body {
+  margin: 0;
+  color: #111;
+  background: #fff;
+  font-family: "Libertinus Serif", "Liberation Serif", "Noto Serif",
+    "DejaVu Serif", Georgia, "Times New Roman", serif;
+  line-height: 1.45;
+}
+.toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+  padding: 0.6rem 1rem;
+  border-bottom: 1px solid #ddd;
+  background: #f7f7f7;
+  font-family: system-ui, sans-serif;
+  font-size: 0.9rem;
+}
+.toolbar button {
+  cursor: pointer;
+  padding: 0.35rem 0.8rem;
+  border: 1px solid #888;
+  border-radius: 4px;
+  background: #fff;
+  color: #111;
+}
+.toolbar .meta {
+  color: #555;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.page {
+  max-width: 42rem;
+  margin: 0 auto;
+  padding: 1.5rem 1.25rem 3rem;
+}
+h1, h2, h3, h4, h5, h6 {
+  font-family: system-ui, "Segoe UI", sans-serif;
+  line-height: 1.25;
+  page-break-after: avoid;
+  break-after: avoid;
+}
+h1 { font-size: 1.8rem; margin: 0 0 0.8em; }
+h2 { font-size: 1.35rem; margin: 1.4em 0 0.55em; }
+h3 { font-size: 1.15rem; margin: 1.2em 0 0.45em; }
+p, ul, ol, blockquote, pre, table, dl {
+  margin: 0 0 0.85em;
+}
+ul, ol { padding-left: 1.4em; }
+li { margin: 0.2em 0; }
+li > p { margin: 0.2em 0; }
+a { color: #0645ad; text-decoration: underline; }
+a:visited { color: #0b0080; }
+blockquote {
+  margin-left: 0;
+  padding: 0.2em 0 0.2em 0.9em;
+  border-left: 3px solid #bbb;
+  color: #333;
+}
+code, kbd, samp {
+  font-family: "JetBrains Mono", "Liberation Mono", "DejaVu Sans Mono",
+    Consolas, monospace;
+  font-size: 0.88em;
+}
+:not(pre) > code {
+  padding: 0.08em 0.28em;
+  border: 1px solid #ddd;
+  border-radius: 3px;
+  background: #f4f4f4;
+}
+pre {
+  padding: 0.75em 0.9em;
+  overflow-x: auto;
+  border: 1px solid #ddd;
+  border-radius: 4px;
+  background: #f6f6f6;
+  white-space: pre-wrap;
+  word-break: break-word;
+  page-break-inside: avoid;
+  break-inside: avoid;
+}
+pre code {
+  font-size: 0.85em;
+  background: none;
+  border: none;
+  padding: 0;
+}
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.95em;
+  page-break-inside: avoid;
+  break-inside: avoid;
+}
+th, td {
+  padding: 0.35em 0.55em;
+  border: 1px solid #bbb;
+  vertical-align: top;
+  text-align: left;
+}
+th { background: #eee; font-weight: 600; }
+img {
+  max-width: 100%;
+  height: auto;
+  page-break-inside: avoid;
+  break-inside: avoid;
+}
+hr {
+  border: 0;
+  border-top: 1px solid #ccc;
+  margin: 1.4em 0;
+}
+input[type="checkbox"] {
+  margin-right: 0.4em;
+  vertical-align: middle;
+}
+@media print {
+  .toolbar { display: none !important; }
+  body { background: #fff; }
+  .page {
+    max-width: none;
+    margin: 0;
+    padding: 0;
+  }
+  a { color: inherit; text-decoration: none; }
+  a[href]::after {
+    content: " (" attr(href) ")";
+    font-size: 0.85em;
+    color: #444;
+    word-break: break-all;
+  }
+  a[href^="#"]::after,
+  a[href^="javascript:"]::after {
+    content: none;
+  }
+  pre, code, kbd, samp {
+    font-size: 9pt;
+  }
+  @page {
+    margin: 18mm 16mm;
+  }
+}
+"""
+
+
+def require_cmark() -> str:
+    path = shutil.which(CMARK)
+    if path is None:
+        sys.exit(f"error: `{CMARK}` not found on PATH (install cmark-gfm)")
+    return path
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description="Convert Markdown to printer-friendly HTML and open it."
+    )
+    parser.add_argument(
+        "markdown",
+        nargs="?",
+        type=Path,
+        help="Markdown file (default: stdin)",
+    )
+    parser.add_argument(
+        "-o",
+        "--output",
+        type=Path,
+        help="Write HTML here instead of a temporary file",
+    )
+    parser.add_argument(
+        "--no-open",
+        action="store_true",
+        help="Do not open the result in a browser",
+    )
+    parser.add_argument(
+        "--unsafe",
+        action="store_true",
+        help="Allow raw HTML and dangerous URLs (cmark-gfm --unsafe)",
+    )
+    return parser.parse_args()
+
+
+def read_markdown(path: Path | None) -> tuple[str, str]:
+    if path is None or str(path) == "-":
+        return sys.stdin.read(), "stdin"
+    text = path.read_text(encoding="utf-8")
+    return text, path.name
+
+
+def render_body(cmark: str, markdown: str, *, unsafe: bool) -> str:
+    cmd = [
+        cmark,
+        "-t",
+        "html",
+        "--smart",
+        "--github-pre-lang",
+        "--nobreaks",
+    ]
+    if unsafe:
+        cmd.append("--unsafe")
+    for ext in EXTENSIONS:
+        cmd.extend(["-e", ext])
+
+    try:
+        proc = subprocess.run(
+            cmd,
+            input=markdown,
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+    except OSError as exc:
+        sys.exit(f"error: failed to run `{CMARK}`: {exc}")
+
+    if proc.returncode != 0:
+        err = (proc.stderr or "").strip() or f"exit {proc.returncode}"
+        sys.exit(f"error: `{CMARK}` failed: {err}")
+    return proc.stdout
+
+
+def wrap_html(body: str, title: str) -> str:
+    safe_title = html.escape(title)
+    return f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{safe_title}</title>
+<style>
+{PRINT_CSS}
+</style>
+</head>
+<body>
+<div class="toolbar">
+  <button type="button" onclick="window.print()">Print</button>
+  <span class="meta">{safe_title}</span>
+</div>
+<main class="page">
+{body}
+</main>
+</body>
+</html>
+"""
+
+
+def write_output(html_doc: str, output: Path | None, stem: str) -> Path:
+    if output is not None:
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_text(html_doc, encoding="utf-8")
+        return output
+
+    tmp = tempfile.NamedTemporaryFile(
+        mode="w",
+        encoding="utf-8",
+        suffix=".html",
+        prefix=f"{stem}-",
+        delete=False,
+    )
+    with tmp:
+        tmp.write(html_doc)
+        return Path(tmp.name)
+
+
+def open_browser(path: Path) -> None:
+    uri = path.resolve().as_uri()
+    if not webbrowser.open(uri):
+        # Fallback for environments where the default opener fails.
+        try:
+            subprocess.run(["xdg-open", uri], check=False)
+        except OSError:
+            sys.exit(f"error: could not open browser for {path}")
+
+
+def main() -> None:
+    args = parse_args()
+    cmark = require_cmark()
+    markdown, title = read_markdown(args.markdown)
+    body = render_body(cmark, markdown, unsafe=args.unsafe)
+    html_doc = wrap_html(body, title)
+    stem = Path(title).stem if title != "stdin" else "markdown"
+    out = write_output(html_doc, args.output, stem)
+    print(out)
+    if not args.no_open:
+        open_browser(out)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except KeyboardInterrupt:
+        print("\nInterrupted", file=sys.stderr)
+        sys.exit(130)
+    except OSError as exc:
+        sys.exit(f"error: {exc}")
