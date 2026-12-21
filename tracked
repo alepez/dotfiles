@@ -73,6 +73,7 @@
 .local/bin/browser-default
 .local/bin/browser-private-default
 .local/bin/ddusb
+.local/bin/dksandbox
 .local/bin/hypr-monitor-wake
 .local/bin/mv-to-date-dir
 .local/bin/ns2iso

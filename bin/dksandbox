@@ -1,0 +1,275 @@
+#!/usr/bin/env python3
+
+"""Start a disposable Docker shell with a host dir mounted at the same path.
+
+Container uid/gid 1000 stay mapped to host uid/gid 1000 on rootful Docker,
+including daemons with userns-remap. Rootless Docker is detected and rejected
+when that identity mapping is impossible.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import NoReturn
+
+CONTAINER_ID = 1000
+DEFAULT_IMAGE = "alepez-dksandbox:latest"
+PROBE_COMMANDS = (
+    ["sleep", "30"],
+    ["tail", "-f", "/dev/null"],
+)
+
+
+def die(message: str, code: int = 1) -> NoReturn:
+    print(f"dksandbox: {message}", file=sys.stderr)
+    raise SystemExit(code)
+
+
+def run_docker(args: list[str], **kwargs) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["docker", *args],
+        text=True,
+        capture_output=True,
+        **kwargs,
+    )
+
+
+def docker_info() -> dict:
+    result = run_docker(["info", "--format", "{{json .}}"])
+    if result.returncode != 0:
+        err = (result.stderr or result.stdout).strip() or "docker info failed"
+        die(err)
+    return json.loads(result.stdout)
+
+
+def docker_mode(info: dict) -> str:
+    options = " ".join(info.get("SecurityOptions") or []).lower()
+    if "rootless" in options:
+        return "rootless"
+    if "userns" in options:
+        return "userns-remap"
+    return "rootful"
+
+
+def image_exists(image: str) -> bool:
+    result = run_docker(["image", "inspect", image])
+    return result.returncode == 0
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description=(
+            "Run a disposable Docker container with a directory bind-mounted "
+            "at the same path as on the host."
+        )
+    )
+    parser.add_argument(
+        "-I",
+        "--image",
+        default=DEFAULT_IMAGE,
+        help=f"container image (default: {DEFAULT_IMAGE})",
+    )
+    parser.add_argument(
+        "-d",
+        "--dir",
+        dest="directory",
+        help="host directory to mount (default: a new ~/tmp dir, same layout as DD)",
+    )
+    parser.add_argument(
+        "directory_positional",
+        nargs="?",
+        help="same as --dir",
+    )
+    args = parser.parse_args()
+    if args.directory and args.directory_positional:
+        die("pass the mount directory either as --dir or as a positional argument")
+    args.directory = args.directory or args.directory_positional
+    return args
+
+
+def create_dd_dir() -> Path:
+    """Create ~/tmp/YYYY/YYYY-MM/YYYY-MM-DD/YYYYMMDDTHHMMSS like the DD function."""
+    now = datetime.now(timezone.utc)
+    path = (
+        Path.home()
+        / "tmp"
+        / now.strftime("%Y")
+        / now.strftime("%Y-%m")
+        / now.strftime("%Y-%m-%d")
+        / now.strftime("%Y%m%dT%H%M%S")
+    )
+    path.mkdir(parents=True, exist_ok=True)
+    (Path.home() / "tmp" / ".last").write_text(f"{path}\n")
+    return path.resolve()
+
+
+def resolve_mount(directory: str | None) -> Path:
+    if directory:
+        path = Path(directory).expanduser().resolve()
+        if not path.is_dir():
+            die(f"mount directory does not exist: {path}")
+        return path
+
+    return create_dd_dir()
+
+
+def probe_host_ids(image: str, extra_flags: list[str]) -> tuple[int, int] | None:
+    """Return host uid/gid of a container process running as 1000:1000."""
+    last_error = ""
+    for command in PROBE_COMMANDS:
+        name = f"dksandbox-uid-probe-{os.getpid()}-{int(time.time() * 1000)}"
+        create = run_docker(
+            [
+                "create",
+                "--name",
+                name,
+                "--network",
+                "none",
+                "--user",
+                f"{CONTAINER_ID}:{CONTAINER_ID}",
+                *extra_flags,
+                image,
+                *command,
+            ]
+        )
+        if create.returncode != 0:
+            last_error = (create.stderr or create.stdout).strip()
+            continue
+
+        try:
+            start = run_docker(["start", name])
+            if start.returncode != 0:
+                last_error = (start.stderr or start.stdout).strip()
+                continue
+
+            pid = ""
+            for _ in range(20):
+                inspect = run_docker(["inspect", "-f", "{{.State.Pid}} {{.State.Running}}", name])
+                if inspect.returncode == 0:
+                    parts = inspect.stdout.split()
+                    if len(parts) == 2 and parts[1] == "true" and parts[0] not in ("", "0"):
+                        pid = parts[0]
+                        break
+                time.sleep(0.05)
+            if not pid:
+                last_error = "probe container did not stay running"
+                continue
+
+            status = Path(f"/proc/{pid}/status").read_text()
+            uid = gid = None
+            for line in status.splitlines():
+                if line.startswith("Uid:"):
+                    uid = int(line.split()[1])
+                elif line.startswith("Gid:"):
+                    gid = int(line.split()[1])
+            if uid is None or gid is None:
+                last_error = f"could not read uid/gid from /proc/{pid}/status"
+                continue
+            return uid, gid
+        finally:
+            run_docker(["rm", "-f", name])
+
+    if last_error:
+        print(f"dksandbox: uid probe skipped ({last_error})", file=sys.stderr)
+    return None
+
+
+def userns_flag_candidates(mode: str) -> list[list[str]]:
+    if mode == "rootless":
+        return [[]]
+    if mode == "userns-remap":
+        return [["--userns=host"], []]
+    return [[], ["--userns=host"]]
+
+
+def choose_run_flags(mode: str, image: str) -> list[str]:
+    tried: list[str] = []
+    for extra in userns_flag_candidates(mode):
+        label = " ".join(extra) if extra else "default user namespace"
+        ids = probe_host_ids(image, extra)
+        if ids is None:
+            # Probe could not run; fall back to the mode's preferred flags.
+            preferred = userns_flag_candidates(mode)[0]
+            print(
+                "dksandbox: could not verify uid mapping; "
+                f"using {(' '.join(preferred) if preferred else 'default user namespace')}",
+                file=sys.stderr,
+            )
+            return preferred
+        host_uid, host_gid = ids
+        tried.append(f"{label} -> host {host_uid}:{host_gid}")
+        if host_uid == CONTAINER_ID and host_gid == CONTAINER_ID:
+            return extra
+
+    details = "; ".join(tried) if tried else "no mapping candidates"
+    if mode == "rootless":
+        die(
+            "rootless Docker maps the host user to container uid 0, so "
+            f"container {CONTAINER_ID}:{CONTAINER_ID} cannot stay "
+            f"{CONTAINER_ID}:{CONTAINER_ID} on the host ({details})"
+        )
+    die(
+        f"could not map container {CONTAINER_ID}:{CONTAINER_ID} to host "
+        f"{CONTAINER_ID}:{CONTAINER_ID} ({details})"
+    )
+
+
+def docker_run_argv(image: str, mount: Path, extra_flags: list[str]) -> list[str]:
+    argv = [
+        "docker",
+        "run",
+        "--rm",
+        "--user",
+        f"{CONTAINER_ID}:{CONTAINER_ID}",
+        *extra_flags,
+        "-v",
+        f"{mount}:{mount}",
+        "-w",
+        str(mount),
+    ]
+    if sys.stdin.isatty() and sys.stdout.isatty():
+        argv.append("-it")
+    else:
+        argv.append("-i")
+    argv.append(image)
+    return argv
+
+
+def main() -> int:
+    if shutil.which("docker") is None:
+        die("docker is not on PATH")
+
+    args = parse_args()
+    info = docker_info()
+    mode = docker_mode(info)
+
+    if not image_exists(args.image):
+        die(f"image not found locally: {args.image}")
+
+    mount = resolve_mount(args.directory)
+    extra_flags = choose_run_flags(mode, args.image)
+
+    print(f"dksandbox: docker={mode}", file=sys.stderr)
+    print(f"dksandbox: image={args.image}", file=sys.stderr)
+    print(f"dksandbox: mount={mount}", file=sys.stderr)
+    print(
+        f"dksandbox: user={CONTAINER_ID}:{CONTAINER_ID} -> host {CONTAINER_ID}:{CONTAINER_ID}",
+        file=sys.stderr,
+    )
+    if extra_flags:
+        print(f"dksandbox: flags={' '.join(extra_flags)}", file=sys.stderr)
+
+    os.execvp("docker", docker_run_argv(args.image, mount, extra_flags))
+    return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
