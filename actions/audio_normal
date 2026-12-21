@@ -5,5 +5,5 @@ action_run() {
 }
 
 action_available() {
-  ! pgrep pulseaudio
+  pgrep -x jackd >/dev/null || pgrep -x jackdbus >/dev/null
 }

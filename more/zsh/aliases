@@ -97,9 +97,6 @@ alias nb='stdbuf -i0 -o0 -e0'
 # I don't use dc, and sometime i mispell cd
 alias dc='cd'
 
-# Disable screensaver and screen energy saving (e.g.: during a speech)
-alias noscreensaver='xset -dpms s off'
-
 # I often need a python shell for quick math and stuff
 alias py="python"
 

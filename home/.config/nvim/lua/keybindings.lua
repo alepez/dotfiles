@@ -46,9 +46,6 @@ nm('<F5>', '<cmd>lua vim.lsp.buf.code_action()<CR>')
 -- LSP, references
 nm('gr', '<cmd>lua vim.lsp.buf.references()<CR>')
 
--- LSP, diagnostic
--- TODO nm('<leader>e', '<cmd>lua vim.lsp.diagnostic.show_line_diagnostics()<CR>')
-
 -- LSP, prev
 nm('[g', '<cmd>lua vim.diagnostic.goto_prev()<CR>')
 
