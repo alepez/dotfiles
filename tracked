@@ -78,3 +78,4 @@
 .local/bin/mv-to-date-dir
 .local/bin/ns2iso
 .local/bin/re-video
+.local/bin/md2print
