@@ -84,6 +84,11 @@ def parse_args() -> argparse.Namespace:
         help="host directory to mount (default: a new ~/tmp dir, same layout as DD)",
     )
     parser.add_argument(
+        "-n",
+        "--network",
+        help="docker network (default: Docker's default bridge)",
+    )
+    parser.add_argument(
         "directory_positional",
         nargs="?",
         help="same as --dir",
@@ -222,7 +227,9 @@ def choose_run_flags(mode: str, image: str) -> list[str]:
     )
 
 
-def docker_run_argv(image: str, mount: Path, extra_flags: list[str]) -> list[str]:
+def docker_run_argv(
+    image: str, mount: Path, extra_flags: list[str], network: str | None
+) -> list[str]:
     argv = [
         "docker",
         "run",
@@ -235,6 +242,8 @@ def docker_run_argv(image: str, mount: Path, extra_flags: list[str]) -> list[str
         "-w",
         str(mount),
     ]
+    if network:
+        argv.extend(["--network", network])
     if sys.stdin.isatty() and sys.stdout.isatty():
         argv.append("-it")
     else:
@@ -261,13 +270,17 @@ def main() -> int:
     print(f"dksandbox: image={args.image}", file=sys.stderr)
     print(f"dksandbox: mount={mount}", file=sys.stderr)
     print(
+        f"dksandbox: network={args.network or 'bridge'}",
+        file=sys.stderr,
+    )
+    print(
         f"dksandbox: user={CONTAINER_ID}:{CONTAINER_ID} -> host {CONTAINER_ID}:{CONTAINER_ID}",
         file=sys.stderr,
     )
     if extra_flags:
         print(f"dksandbox: flags={' '.join(extra_flags)}", file=sys.stderr)
 
-    os.execvp("docker", docker_run_argv(args.image, mount, extra_flags))
+    os.execvp("docker", docker_run_argv(args.image, mount, extra_flags, args.network))
     return 1
 
 
