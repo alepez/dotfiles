@@ -1,0 +1,131 @@
+#!/usr/bin/env bash
+
+# Drive a personal Compose stack from ~/.dotfiles/stacks/<name>/.
+
+set -euo pipefail
+
+DOTFILES="${DOTFILES:-$HOME/.dotfiles}"
+STACKS_ROOT="${STACKS_ROOT:-$DOTFILES/stacks}"
+STACKS_DATA_ROOT="${STACKS_DATA_ROOT:-$HOME/.local/share/stacks}"
+STACKS_PRIVATE="${STACKS_PRIVATE:-$HOME/.dotfiles-private/stacks}"
+
+die() {
+  echo "stacks: $*" >&2
+  exit 1
+}
+
+usage() {
+  cat <<'EOF'
+Usage:
+  stacks
+  stacks <name>
+  stacks <name> <compose-args...>
+
+List personal stacks, or run `docker compose` against ~/.dotfiles/stacks/<name>/.
+With only <name>, the wrapper runs `ps`.
+EOF
+}
+
+stack_names() {
+  local dir name
+  shopt -s nullglob
+  for dir in "$STACKS_ROOT"/*/; do
+    name="$(basename "$dir")"
+    if [[ -f "${dir}compose.yaml" ]]; then
+      printf '%s\n' "$name"
+    fi
+  done
+}
+
+list_stacks() {
+  local name status
+  local names
+  names="$(stack_names)"
+  if [[ -z "$names" ]]; then
+    echo "No stacks in $STACKS_ROOT"
+    return 0
+  fi
+
+  printf '%-20s %s\n' "NAME" "STATUS"
+  while IFS= read -r name; do
+    status="not running"
+    if command -v docker >/dev/null 2>&1; then
+      if docker compose \
+        --project-name "$name" \
+        --project-directory "$STACKS_ROOT/$name" \
+        --file "$STACKS_ROOT/$name/compose.yaml" \
+        ps --status running --quiet 2>/dev/null | grep -q .; then
+        status="running"
+      fi
+    fi
+    printf '%-20s %s\n' "$name" "$status"
+  done <<< "$names"
+}
+
+ensure_data_paths() {
+  local compose_file="$1"
+  local data_dir="$2"
+  local path
+
+  mkdir -p "$data_dir"
+
+  # Create bind-mount sources as the current user. Docker would otherwise
+  # create missing host paths as root.
+  while IFS= read -r path; do
+    path="${path/#\$\{HOME\}/$HOME}"
+    path="${path/#\$HOME/$HOME}"
+    [[ "$path" == "$data_dir" || "$path" == "$data_dir"/* ]] || continue
+    mkdir -p "$path"
+  done < <(grep -oE '(\$\{HOME\}|\$HOME|'"$HOME"')/\.local/share/stacks/[^[:space:]:]+' "$compose_file" || true)
+}
+
+run_stack() {
+  local name="$1"
+  shift
+
+  local stack_dir="$STACKS_ROOT/$name"
+  local compose_file="$stack_dir/compose.yaml"
+  local data_dir="$STACKS_DATA_ROOT/$name"
+  local private_env="$STACKS_PRIVATE/$name.env"
+
+  [[ "$name" =~ ^[a-z0-9][a-z0-9_-]*$ ]] || die "invalid stack name: $name"
+  [[ -d "$stack_dir" ]] || die "unknown stack: $name"
+  [[ -f "$compose_file" ]] || die "missing compose.yaml for stack: $name"
+  command -v docker >/dev/null 2>&1 || die "docker is not on PATH"
+
+  ensure_data_paths "$compose_file" "$data_dir"
+
+  local compose=(
+    docker compose
+    --project-name "$name"
+    --project-directory "$stack_dir"
+    --file "$compose_file"
+  )
+  if [[ -f "$private_env" ]]; then
+    compose+=(--env-file "$private_env")
+  fi
+
+  if [[ $# -eq 0 ]]; then
+    set -- ps
+  fi
+
+  exec "${compose[@]}" "$@"
+}
+
+main() {
+  if [[ $# -eq 0 ]]; then
+    list_stacks
+    return 0
+  fi
+
+  case "$1" in
+    -h|--help|help)
+      usage
+      return 0
+      ;;
+  esac
+
+  run_stack "$@"
+}
+
+main "$@"

@@ -1,0 +1,17 @@
+name: template
+
+services:
+  example:
+    image: alpine:3.21
+    command: ["sleep", "infinity"]
+    restart: "no"
+    user: "1000:1000"
+    volumes:
+      - ${HOME}/.local/share/stacks/template/data:/data
+    working_dir: /data
+    healthcheck:
+      test: ["CMD", "test", "-d", "/data"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 5s

@@ -11,6 +11,7 @@ X11 / i3 is deprecated and removed. See [AGENTS.md](AGENTS.md) for agent instruc
 | `home/` | Files symlinked into `~` |
 | `bin/` | Scripts often called as `~/.dotfiles/bin/...` (not on `PATH` by itself) |
 | `home/.local/bin/` | Symlinks into `bin/` that land on `PATH` via `~/.local/bin` (`env.sh`) |
+| `stacks/` | Personal Docker Compose projects; see [`stacks/README.md`](stacks/README.md) |
 | `actions/` | Rofi/dmenu action plugins |
 | `more/` | Optional extras (zsh snippets, tmux, themes) |
 | `root/` | System-wide configs (e.g. greetd) |
