@@ -11,6 +11,8 @@ From a project directory:
 ```sh
 stacks pi
 stacks --profile=foo pi
+stacks pi --profile=foo
+stacks pi -- --help
 ```
 
 The current directory is mounted read-write at `/workspace`. Files created or
@@ -20,20 +22,6 @@ The container user `alepez` has passwordless `sudo`.
 
 The first run installs Pi with the official installer into the persisted home
 directory. Later runs reuse that install.
-
-The container joins the existing `shai-ap_default` network and reaches the
-running `shai-ap-ollama-1` container as `http://ollama:11434`. Pi does not
-discover Ollama models by itself, so the first start writes
-`~/.pi/agent/models.json` with the models Ollama has pulled at that moment.
-Verify or select a model with:
-
-```sh
-stacks pi --list-models ollama
-stacks pi --model ollama/<model>
-```
-
-After pulling new Ollama models, add them to `models.json` or delete the file
-so the next start regenerates it.
 
 No port is published and the stack never starts a background service.
 
@@ -46,8 +34,8 @@ The container home is the host directory:
 ```
 
 That includes the managed Pi install (`~/.pi/agent/install`, linked from
-`~/.local/bin/pi` inside the container), credentials, settings, `models.json`,
-sessions, and caches.
+`~/.local/bin/pi` inside the container), credentials, settings, sessions, and
+caches.
 
 For API providers, copy `.env.example` to
 `~/.dotfiles-private/stacks/pi.env` and add only the keys you use, or run

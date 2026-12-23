@@ -48,7 +48,8 @@ stacks                         # list stacks (default profile)
 stacks --profile=foo           # list stacks for profile foo
 stacks <name>                  # docker compose run --rm <name>
 stacks --profile=foo <name>    # same, using profile foo
-stacks <name> <args...>        # same, with arguments forwarded to the service
+stacks <name> --profile=foo    # same
+stacks <name> -- <args...>     # pass <args...> to the app in the container
 stacks <name> up -d
 stacks <name> ps
 stacks <name> logs -f
@@ -56,13 +57,14 @@ stacks <name> pull
 stacks <name> down
 ```
 
-Pass `--profile=<name>` or `--profile <name>` before the stack name. Profile
-names follow the same rule as stack names. `STACKS_PROFILE` sets the profile
-when the flag is omitted.
+Pass `--profile=<name>` or `--profile <name>` before the stack name, or
+immediately after it. Profile names follow the same rule as stack names.
+`STACKS_PROFILE` sets the profile when the flag is omitted.
 
 `stacks <name>` runs the Compose service whose name matches the stack, then
-removes the container on exit. Extra arguments that are not Compose commands
-are forwarded to that service. Long-running services still use `up -d`.
+removes the container on exit. Arguments after `--` go to that service.
+Without `--`, extra arguments that are not Compose commands are still
+forwarded to the service. Long-running services still use `up -d`.
 
 The wrapper:
 

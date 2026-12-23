@@ -32,7 +32,6 @@ RUN if getent passwd ubuntu >/dev/null; then \
     && chmod 0440 /etc/sudoers.d/alepez
 
 COPY entrypoint.sh /usr/local/bin/pi-entrypoint
-COPY seed-models.mjs /usr/local/lib/pi-seed-models.mjs
 RUN chmod 755 /usr/local/bin/pi-entrypoint
 
 USER alepez

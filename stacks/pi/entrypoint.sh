@@ -10,10 +10,4 @@ if [ ! -x "${HOME}/.local/bin/pi" ]; then
   curl -fsSL https://pi.dev/install.sh | setsid -w sh
 fi
 
-models="${HOME}/.pi/agent/models.json"
-if [ ! -e "$models" ]; then
-  node /usr/local/lib/pi-seed-models.mjs "$models" \
-    || echo "pi: could not seed Ollama models into ${models}" >&2
-fi
-
 exec "${HOME}/.local/bin/pi" "$@"
