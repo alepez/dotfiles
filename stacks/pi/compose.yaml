@@ -1,0 +1,32 @@
+name: pi
+
+services:
+  pi:
+    build:
+      context: .
+    image: pi:local
+    restart: "no"
+    stdin_open: true
+    tty: true
+    user: "${STACKS_UID:?}:${STACKS_GID:?}"
+    working_dir: /workspace
+    environment:
+      HOME: /home/alepez
+      XDG_CONFIG_HOME: /home/alepez/.config
+      XDG_CACHE_HOME: /home/alepez/.cache
+      OLLAMA_BASE_URL: http://ollama:11434
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+    volumes:
+      - ${STACKS_WORKSPACE:?}:/workspace
+      - ${HOME}/.local/share/stacks/pi/home:/home/alepez
+    networks:
+      - default
+      - ollama
+
+networks:
+  ollama:
+    external: true
+    name: shai-ap_default
