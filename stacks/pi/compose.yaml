@@ -4,7 +4,7 @@ services:
   pi:
     build:
       context: .
-    image: pi:local
+    image: alepez-pi:local
     restart: "no"
     stdin_open: true
     tty: true
@@ -24,9 +24,3 @@ services:
       - ${STACKS_DATA_DIR:?}/home:/home/alepez
     networks:
       - default
-      - ollama
-
-networks:
-  ollama:
-    external: true
-    name: shai-ap_default
