@@ -19,10 +19,12 @@ usage() {
 Usage:
   stacks
   stacks <name>
-  stacks <name> <compose-args...>
+  stacks <name> <args...>
+  stacks <name> <compose-command> [args...]
 
-List personal stacks, or run `docker compose` against ~/.dotfiles/stacks/<name>/.
-With only <name>, the wrapper runs `ps`.
+List personal stacks, or run the matching Compose service with `run --rm`.
+Known Compose commands such as `up`, `ps`, `logs`, `build`, and `down` still
+pass through unchanged.
 EOF
 }
 
@@ -35,6 +37,15 @@ stack_names() {
       printf '%s\n' "$name"
     fi
   done
+}
+
+is_compose_command() {
+  case "$1" in
+    attach|build|commit|config|cp|create|down|events|exec|export|images|kill|logs|ls|pause|port|ps|pull|push|restart|rm|run|scale|start|stats|stop|top|unpause|up|version|wait|watch)
+      return 0
+      ;;
+  esac
+  return 1
 }
 
 list_stacks() {
@@ -93,6 +104,10 @@ run_stack() {
   [[ -f "$compose_file" ]] || die "missing compose.yaml for stack: $name"
   command -v docker >/dev/null 2>&1 || die "docker is not on PATH"
 
+  export STACKS_WORKSPACE="${STACKS_WORKSPACE:-$(pwd -P)}"
+  export STACKS_UID="${STACKS_UID:-$(id -u)}"
+  export STACKS_GID="${STACKS_GID:-$(id -g)}"
+
   ensure_data_paths "$compose_file" "$data_dir"
 
   local compose=(
@@ -105,8 +120,12 @@ run_stack() {
     compose+=(--env-file "$private_env")
   fi
 
-  if [[ $# -eq 0 ]]; then
-    set -- ps
+  if [[ $# -eq 0 ]] || ! is_compose_command "$1"; then
+    local run=(run --rm)
+    if [[ ! -t 0 || ! -t 1 ]]; then
+      run+=(-T)
+    fi
+    exec "${compose[@]}" "${run[@]}" "$name" "$@"
   fi
 
   exec "${compose[@]}" "$@"

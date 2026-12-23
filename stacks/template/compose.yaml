@@ -1,7 +1,7 @@
 name: template
 
 services:
-  example:
+  template:
     image: alpine:3.21
     command: ["sleep", "infinity"]
     restart: "no"

@@ -42,6 +42,8 @@ Link `~/.local/bin/stacks` from `tracked`, then:
 
 ```sh
 stacks                         # list stacks
+stacks <name>                  # docker compose run --rm <name>
+stacks <name> <args...>        # same, with arguments forwarded to the service
 stacks <name> up -d
 stacks <name> ps
 stacks <name> logs -f
@@ -49,7 +51,9 @@ stacks <name> pull
 stacks <name> down
 ```
 
-`stacks <name>` with no extra arguments runs `ps`.
+`stacks <name>` runs the Compose service whose name matches the stack, then
+removes the container on exit. Extra arguments that are not Compose commands
+are forwarded to that service. Long-running services still use `up -d`.
 
 The wrapper:
 
@@ -57,6 +61,7 @@ The wrapper:
 2. Creates `~/.local/share/stacks/<name>/` if needed.
 3. Loads `~/.dotfiles-private/stacks/<name>.env` when that file exists.
 4. Invokes `docker compose` with project name `<name>`.
+5. Defaults to `run --rm <name>` unless the next argument is a Compose command.
 
 ## Bootstrap on a new machine
 

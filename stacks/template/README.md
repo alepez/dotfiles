@@ -30,4 +30,7 @@ verify the layout:
 stacks template up -d
 stacks template ps
 stacks template down
+
+`stacks template` runs the matching service once and removes the container on
+exit.
 ```
