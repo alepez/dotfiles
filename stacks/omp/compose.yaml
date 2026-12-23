@@ -21,7 +21,7 @@ services:
       OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
     volumes:
       - ${STACKS_WORKSPACE:?}:/workspace
-      - ${HOME}/.local/share/stacks/omp/home:/home/alepez
+      - ${STACKS_DATA_DIR:?}/home:/home/alepez
     networks:
       - default
       - ollama

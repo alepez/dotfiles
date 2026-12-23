@@ -10,6 +10,7 @@ From a project directory:
 
 ```sh
 stacks omp
+stacks --profile=foo omp
 ```
 
 The current directory is mounted read-write at `/workspace`. Files created or
@@ -34,7 +35,7 @@ No port is published and the stack never starts a background service.
 The container home is the host directory:
 
 ```text
-~/.local/share/stacks/omp/home/
+~/.local/share/stacks/omp/<profile>/home/
 ```
 
 That includes the installed `omp` binary (`~/.local/bin/omp` inside the
@@ -53,7 +54,7 @@ stacks omp build --pull --no-cache
 ```
 
 To update `omp` itself, run the official updater inside a disposable container,
-or remove `~/.local/share/stacks/omp/home/.local/bin/omp` so the next start
+or remove `~/.local/share/stacks/omp/<profile>/home/.local/bin/omp` so the next start
 reinstalls it.
 
 ```sh

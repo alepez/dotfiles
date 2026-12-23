@@ -15,16 +15,19 @@ Project stacks (app repos, devcontainers) stay in those repositories.
 
 ~/.local/share/stacks/
   <name>/
-    ... persistent bind-mount data ...
+    <profile>/
+      ... persistent bind-mount data ...
 
 ~/.dotfiles-private/stacks/
   <name>.env
 ```
 
 - Commit stack definitions (`compose.yaml`, `.env.example`, `README.md`).
-- Keep mutable data in `~/.local/share/stacks/<name>/`. Create named bind-mount
-  directories as your user; `stacks` also creates host paths it finds in
-  `compose.yaml` under that directory.
+- Keep mutable data in `~/.local/share/stacks/<name>/<profile>/`. The default
+  profile is `default`. Create named bind-mount directories as your user;
+  `stacks` also creates host paths it finds in `compose.yaml` under that
+  directory. Bind mounts should use `${STACKS_DATA_DIR}` so they follow the
+  selected profile.
 - Keep passwords, tokens, and site-specific values in `~/.dotfiles-private/stacks/<name>.env`.
 - Do not commit `.env` files or private env files.
 
@@ -41,8 +44,10 @@ after login or reboot.
 Link `~/.local/bin/stacks` from `tracked`, then:
 
 ```sh
-stacks                         # list stacks
+stacks                         # list stacks (default profile)
+stacks --profile=foo           # list stacks for profile foo
 stacks <name>                  # docker compose run --rm <name>
+stacks --profile=foo <name>    # same, using profile foo
 stacks <name> <args...>        # same, with arguments forwarded to the service
 stacks <name> up -d
 stacks <name> ps
@@ -51,6 +56,10 @@ stacks <name> pull
 stacks <name> down
 ```
 
+Pass `--profile=<name>` or `--profile <name>` before the stack name. Profile
+names follow the same rule as stack names. `STACKS_PROFILE` sets the profile
+when the flag is omitted.
+
 `stacks <name>` runs the Compose service whose name matches the stack, then
 removes the container on exit. Extra arguments that are not Compose commands
 are forwarded to that service. Long-running services still use `up -d`.
@@ -58,9 +67,9 @@ are forwarded to that service. Long-running services still use `up -d`.
 The wrapper:
 
 1. Resolves `~/.dotfiles/stacks/<name>/`.
-2. Creates `~/.local/share/stacks/<name>/` if needed.
+2. Creates `~/.local/share/stacks/<name>/<profile>/` if needed.
 3. Loads `~/.dotfiles-private/stacks/<name>.env` when that file exists.
-4. Invokes `docker compose` with project name `<name>`.
+4. Invokes `docker compose` with project name `<name>-<profile>`.
 5. Defaults to `run --rm <name>` unless the next argument is a Compose command.
 
 ## Bootstrap on a new machine
@@ -86,7 +95,7 @@ Inspect logs and the running containers before pruning unused images.
 
 Back up:
 
-- `~/.local/share/stacks/`
+- `~/.local/share/stacks/` (includes every profile)
 - `~/.dotfiles-private/stacks/`
 
 The Compose files in this repository are enough to recreate containers; they

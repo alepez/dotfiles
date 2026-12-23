@@ -19,7 +19,7 @@ This repository holds personal Arch Linux **Hyprland / Wayland** dotfiles.
 | `bin/` only | Desktop/session helpers invoked by absolute path (`start-hyprland`, `wlockscreen`, `browser-default`, screenshots, dmenu plugins) |
 | `bin/` + symlink in `home/.local/bin/` | Same script, also wanted as `cmd` on `PATH` |
 
-Personal everyday Docker Compose stacks live in [`stacks/`](stacks/README.md). Persistent data is `~/.local/share/stacks/`; private env files are `~/.dotfiles-private/stacks/`. Drive them with `bin/stacks`.
+Personal everyday Docker Compose stacks live in [`stacks/`](stacks/README.md). Persistent data is `~/.local/share/stacks/<name>/<profile>/`; private env files are `~/.dotfiles-private/stacks/`. Drive them with `bin/stacks`.
 
 Rule of thumb: source of truth → `bin/`; expose on `PATH` → symlink in `home/.local/bin/`.
 

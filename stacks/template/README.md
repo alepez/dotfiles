@@ -6,16 +6,16 @@ Copy this directory when adding a personal stack:
 cp -a ~/.dotfiles/stacks/template ~/.dotfiles/stacks/<name>
 ```
 
-Then rename the Compose project and data paths from `template` to `<name>`,
-replace the example service, and copy `.env.example` to
-`~/.dotfiles-private/stacks/<name>.env`.
+Then rename the Compose project from `template` to `<name>`, keep bind mounts
+under `${STACKS_DATA_DIR}`, replace the example service, and copy `.env.example`
+to `~/.dotfiles-private/stacks/<name>.env`.
 
 ## Data
 
 Persistent files belong in:
 
 ```text
-~/.local/share/stacks/template/data/
+~/.local/share/stacks/template/<profile>/data/
 ```
 
 This example writes nothing important. Real stacks should document every

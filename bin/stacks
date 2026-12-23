@@ -8,6 +8,7 @@ DOTFILES="${DOTFILES:-$HOME/.dotfiles}"
 STACKS_ROOT="${STACKS_ROOT:-$DOTFILES/stacks}"
 STACKS_DATA_ROOT="${STACKS_DATA_ROOT:-$HOME/.local/share/stacks}"
 STACKS_PRIVATE="${STACKS_PRIVATE:-$HOME/.dotfiles-private/stacks}"
+STACKS_PROFILE="${STACKS_PROFILE:-default}"
 
 die() {
   echo "stacks: $*" >&2
@@ -17,15 +18,22 @@ die() {
 usage() {
   cat <<'EOF'
 Usage:
-  stacks
-  stacks <name>
-  stacks <name> <args...>
-  stacks <name> <compose-command> [args...]
+  stacks [--profile=<name>]
+  stacks [--profile=<name>] <name>
+  stacks [--profile=<name>] <name> <args...>
+  stacks [--profile=<name>] <name> <compose-command> [args...]
 
 List personal stacks, or run the matching Compose service with `run --rm`.
 Known Compose commands such as `up`, `ps`, `logs`, `build`, and `down` still
 pass through unchanged.
+
+Profiles isolate persistent data under
+~/.local/share/stacks/<stack>/<profile>/. The default profile is `default`.
 EOF
+}
+
+valid_name() {
+  [[ "$1" =~ ^[a-z0-9][a-z0-9_-]*$ ]]
 }
 
 stack_names() {
@@ -48,6 +56,16 @@ is_compose_command() {
   return 1
 }
 
+export_compose_env() {
+  local name="$1"
+
+  export STACKS_PROFILE
+  export STACKS_DATA_DIR="$STACKS_DATA_ROOT/$name/$STACKS_PROFILE"
+  export STACKS_WORKSPACE="${STACKS_WORKSPACE:-$(pwd -P)}"
+  export STACKS_UID="${STACKS_UID:-$(id -u)}"
+  export STACKS_GID="${STACKS_GID:-$(id -g)}"
+}
+
 list_stacks() {
   local name status
   local names
@@ -61,8 +79,9 @@ list_stacks() {
   while IFS= read -r name; do
     status="not running"
     if command -v docker >/dev/null 2>&1; then
+      export_compose_env "$name"
       if docker compose \
-        --project-name "$name" \
+        --project-name "$name-$STACKS_PROFILE" \
         --project-directory "$STACKS_ROOT/$name" \
         --file "$STACKS_ROOT/$name/compose.yaml" \
         ps --status running --quiet 2>/dev/null | grep -q .; then
@@ -83,11 +102,12 @@ ensure_data_paths() {
   # Create bind-mount sources as the current user. Docker would otherwise
   # create missing host paths as root.
   while IFS= read -r path; do
-    path="${path/#\$\{HOME\}/$HOME}"
-    path="${path/#\$HOME/$HOME}"
+    path="${path/#\$\{STACKS_DATA_DIR:\?\}/$data_dir}"
+    path="${path/#\$\{STACKS_DATA_DIR\}/$data_dir}"
+    path="${path/#\$STACKS_DATA_DIR/$data_dir}"
     [[ "$path" == "$data_dir" || "$path" == "$data_dir"/* ]] || continue
     mkdir -p "$path"
-  done < <(grep -oE '(\$\{HOME\}|\$HOME|'"$HOME"')/\.local/share/stacks/[^[:space:]:]+' "$compose_file" || true)
+  done < <(grep -oE '\$\{STACKS_DATA_DIR(:\?[^}]*)?\}/[^[:space:]:]+|\$STACKS_DATA_DIR/[^[:space:]:]+' "$compose_file" || true)
 }
 
 run_stack() {
@@ -96,23 +116,20 @@ run_stack() {
 
   local stack_dir="$STACKS_ROOT/$name"
   local compose_file="$stack_dir/compose.yaml"
-  local data_dir="$STACKS_DATA_ROOT/$name"
+  local data_dir="$STACKS_DATA_ROOT/$name/$STACKS_PROFILE"
   local private_env="$STACKS_PRIVATE/$name.env"
 
-  [[ "$name" =~ ^[a-z0-9][a-z0-9_-]*$ ]] || die "invalid stack name: $name"
+  valid_name "$name" || die "invalid stack name: $name"
   [[ -d "$stack_dir" ]] || die "unknown stack: $name"
   [[ -f "$compose_file" ]] || die "missing compose.yaml for stack: $name"
   command -v docker >/dev/null 2>&1 || die "docker is not on PATH"
 
-  export STACKS_WORKSPACE="${STACKS_WORKSPACE:-$(pwd -P)}"
-  export STACKS_UID="${STACKS_UID:-$(id -u)}"
-  export STACKS_GID="${STACKS_GID:-$(id -g)}"
-
+  export_compose_env "$name"
   ensure_data_paths "$compose_file" "$data_dir"
 
   local compose=(
     docker compose
-    --project-name "$name"
+    --project-name "$name-$STACKS_PROFILE"
     --project-directory "$stack_dir"
     --file "$compose_file"
   )
@@ -131,7 +148,37 @@ run_stack() {
   exec "${compose[@]}" "$@"
 }
 
+parse_profile() {
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --profile)
+        [[ $# -ge 2 ]] || die "missing value for --profile"
+        STACKS_PROFILE="$2"
+        shift 2
+        ;;
+      --profile=*)
+        STACKS_PROFILE="${1#--profile=}"
+        shift
+        ;;
+      *)
+        break
+        ;;
+    esac
+  done
+
+  valid_name "$STACKS_PROFILE" || die "invalid profile name: $STACKS_PROFILE"
+  export STACKS_PROFILE
+  PARSE_PROFILE_REMAINING=("$@")
+}
+
 main() {
+  parse_profile "$@"
+  if [[ ${#PARSE_PROFILE_REMAINING[@]} -eq 0 ]]; then
+    set --
+  else
+    set -- "${PARSE_PROFILE_REMAINING[@]}"
+  fi
+
   if [[ $# -eq 0 ]]; then
     list_stacks
     return 0

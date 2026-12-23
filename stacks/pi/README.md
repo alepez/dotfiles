@@ -10,6 +10,7 @@ From a project directory:
 
 ```sh
 stacks pi
+stacks --profile=foo pi
 ```
 
 The current directory is mounted read-write at `/workspace`. Files created or
@@ -41,7 +42,7 @@ No port is published and the stack never starts a background service.
 The container home is the host directory:
 
 ```text
-~/.local/share/stacks/pi/home/
+~/.local/share/stacks/pi/<profile>/home/
 ```
 
 That includes the managed Pi install (`~/.pi/agent/install`, linked from
@@ -61,7 +62,7 @@ stacks pi build --pull --no-cache
 ```
 
 To update Pi itself, run the official updater inside a disposable container,
-or remove `~/.local/share/stacks/pi/home/.local/bin/pi` so the next start
+or remove `~/.local/share/stacks/pi/<profile>/home/.local/bin/pi` so the next start
 reinstalls it.
 
 ```sh

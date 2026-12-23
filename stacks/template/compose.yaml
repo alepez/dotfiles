@@ -7,7 +7,7 @@ services:
     restart: "no"
     user: "1000:1000"
     volumes:
-      - ${HOME}/.local/share/stacks/template/data:/data
+      - ${STACKS_DATA_DIR:?}/data:/data
     working_dir: /data
     healthcheck:
       test: ["CMD", "test", "-d", "/data"]
