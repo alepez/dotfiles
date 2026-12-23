@@ -12,6 +12,7 @@ RUN apt-get update \
         nodejs \
         npm \
         ripgrep \
+        sudo \
         tar \
         xz-utils \
     && ln -s /usr/bin/fdfind /usr/local/bin/fd \
@@ -25,7 +26,10 @@ RUN if getent passwd ubuntu >/dev/null; then \
     else \
       groupadd -g 1000 alepez \
       && useradd -m -u 1000 -g 1000 -d /home/alepez -s /bin/bash alepez; \
-    fi
+    fi \
+    && usermod -aG sudo alepez \
+    && echo 'alepez ALL=(ALL:ALL) NOPASSWD:ALL' > /etc/sudoers.d/alepez \
+    && chmod 0440 /etc/sudoers.d/alepez
 
 COPY entrypoint.sh /usr/local/bin/pi-entrypoint
 COPY seed-models.mjs /usr/local/lib/pi-seed-models.mjs

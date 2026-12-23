@@ -15,6 +15,8 @@ stacks pi
 The current directory is mounted read-write at `/workspace`. Files created or
 edited by Pi stay in the project directory and retain your host ownership.
 
+The container user `alepez` has passwordless `sudo`.
+
 The first run installs Pi with the official installer into the persisted home
 directory. Later runs reuse that install.
 
