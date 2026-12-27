@@ -394,3 +394,233 @@ Evidence:
 3. `maybe_hint_old_bind` prints its note even when the slot is already bound to that profile, which is mildly noisy but harmless.
 4. Interactive launch always passes no args (`launch(PROFILES_DIR / name, [])`), so URLs can't be supplied interactively; acceptable by design since non-interactive forms exist.
 5. `launch` does not catch errors from `os.execv`; for example, attempting to execute a directory or a launcher with an invalid interpreter can produce a traceback instead of a concise error.
+
+## bin/camguard
+
+**Description:** Python/pyinotify watchdog that monitors a webcam device node for opens and re-applies V4L2 settings via an external `v4l2-ctl-manual` script whenever access is detected.
+
+**Features:**
+
+- Resolves the camera by name from `v4l2-ctl --list-devices`, picking the first `/dev/video*` whose `--list-formats-ext` advertises MJPG.
+- Watches the device node with `pyinotify` `IN_OPEN`; applies a 10-second debounce based on the previous handler's start time.
+- On access: `notify-send` notification (timestamped `date +%H:%M:%S --utc`, deliberately consistent with `bin/ding`), then sleeps 3 s and runs `v4l2-ctl-manual`, three times total.
+- CLI: `camguard "<device name>"`; run as a user systemd service.
+
+**Illustrative example** (real invocation, from `home/.config/systemd/user/camguard.service:6`):
+
+```
+ExecStart=%h/.dotfiles/bin/camguard "Logitech Webcam C925e"
+```
+
+**Deprecation assessment: active; not deprecated.**
+
+Evidence:
+
+- Wired into the session via tracked unit `home/.config/systemd/user/camguard.service` (`Restart=on-failure`), invoked by absolute path per the AGENTS.md `bin/`-only pattern; no PATH symlink, none needed.
+- `.config/systemd` is tracked (`tracked:43`); no `TODO.md`/`docs/` migration entry mentions it.
+- Git history shows ongoing maintenance (`667e15a` add, `1e14d00` update, `4991501` improve; unit added in `48bcbd7`).
+
+**Issues and improvements:**
+
+1. Undeclared, unguarded dependencies crash the script: `subprocess.run` raises `FileNotFoundError` when an executable is missing regardless of `check=False`, and nothing catches it. `v4l2-ctl-manual` exists nowhere in the repo (grep: only this script references it), and `pyinotify` has no requirements file anywhere. If the dependency is absent, the service fails at import or on first webcam access; the unit then restarts it. Wrap subprocess calls and notify on missing tools; document deps.
+2. Self-trigger feedback risk: if the external `v4l2-ctl-manual` opens the watched device, it may generate `IN_OPEN` events that queue during the blocking handler; its behavior is not available in this repository. Debounce uses the pre-block timestamp and is timing-only, so if the block exceeds 10 s (slow v4l2 calls) queued events can immediately re-trigger reconfiguration. Consider setting `last_run` after the work completes and/or ignoring events caused by own subprocesses.
+3. "Retries" are unconditional: the loop runs `v4l2-ctl-manual` 3× with 3 s sleeps between and never inspects exit status (`check=False`), so it is not retry-on-failure; the first notification ("after 3 second delay") understates the ~9 s block. Run once, or gate retries on non-zero exit.
+4. The handler blocks `notifier.loop()` synchronously (sleeps + subprocesses), stalling all event processing during reconfiguration.
+5. Minor: `exit(1)` instead of `sys.exit`; device-name matching is substring (`name in lines[0]`), so a short name can match an unintended device; `DEBOUNCE_INTERVAL` is a local in `main()` while other tunables are module constants; `-u low` urgency may silently discard a privacy-relevant alert.
+
+## bin/cargo-allow
+
+**Description:** Runs Cargo checks and Clippy, extracts warning attributes from diagnostics, and prints deduplicated crate-level allow attributes.
+
+**Features:**
+
+- Runs `cargo check` then `cargo clippy --no-deps`, merging both streams into one (`2>&1`).
+- `grep -o '#\[warn.*\]'` pulls the first `#[warn(...)]` attribute per diagnostic line; `sort -u` dedupes across both tools.
+- `sed 's/#\[warn/#![allow/'` converts outer warn attributes to the crate-root inner-attribute form for pasting into `lib.rs`/`main.rs`.
+
+**Illustrative example** (illustrative, not a recorded invocation):
+
+```bash
+cargo-allow          # in a cargo project dir; prints e.g.
+                     # #![allow(clippy::needless_return)]
+                     # #![allow(dead_code)]
+```
+
+**Deprecation assessment: no evidence of deprecation; tracked for PATH use.**
+
+Evidence:
+
+- Tracked as a PATH symlink (`tracked:14`) with a live link at `home/.local/bin/cargo-allow` → `../../../bin/cargo-allow`, per the AGENTS.md `bin/` + `home/.local/bin/` pattern.
+- Single commit in history (`667e15a`); no `TODO.md` entry and no other script references it.
+
+**Issues and improvements:**
+
+1. Exit status is always `sed`'s (0): pipeline masks `cargo check`/`clippy` failures and the no-match case (`grep -o` exits 1, overwritten by `sed`). Running it outside a cargo project silently prints nothing. Acceptable for an interactive helper, but propagating cargo's status (e.g. `set -o pipefail` or checking `PIPESTATUS`) would make misuse detectable.
+2. `grep -o '#\[warn.*\]'` is greedy (`.*\]` grabs to the last `]` on the line); with a diagnostic line containing multiple bracketed segments it over-captures. Use a more precise expression matching the intended warning attribute syntax.
+3. Trailing whitespace after `;` on the second command line; purely cosmetic.
+4. Only converts the outer `#[warn(...)]` form; if a lint is reported with different wording (e.g. future rustc/clippy formats), it silently drops — no fallback or warning when the attribute set is empty despite errors present.
+
+## bin/cargo-target-clean
+
+**Description:** Finds `target/` directories containing `CACHEDIR.TAG`, then either lists their sizes or removes them.
+
+**Features:**
+
+- `find -name target -type d` locates candidate directories from CWD; each is gated on `CACHEDIR.TAG` presence.
+- `print` mode lists matches via `du -hs` piped to `sort -h` (human-readable sizes).
+- `rm` mode deletes every gated directory with `rm -vrf`.
+- Usage text for unknown/missing subcommand; exits 0.
+
+**Illustrative example** (illustrative, not a recorded invocation):
+
+```bash
+cargo-target-clean print   # e.g.  4.2G ./proj-a/target
+cargo-target-clean rm      # rm -vrf each gated target/ dir
+```
+
+**Deprecation assessment: no evidence of deprecation; tracked for PATH use.**
+
+Evidence:
+
+- Tracked at `tracked:13` with a live symlink at `home/.local/bin/cargo-target-clean` → `../../../bin/cargo-target-clean`.
+- Commit history exists (last touched in `7d1c7bd`); no `TODO.md` entry, no references from other scripts.
+
+**Issues and improvements:**
+
+1. Deletion relies only on the directory name and existence of `CACHEDIR.TAG`; it does not verify the tag's contents or confirm the directory belongs to a Cargo project. Add a dry-run or confirmation before removing files.
+2. `print_with_size` is defined twice (the second `du -hs` definition shadows the first `du -s`) — dead code; remove one.
+3. `find -name target -type d` scans the whole CWD tree with no depth limit or exclusion of `CARGO_HOME`; running from `~` could traverse very large trees and match unrelated `target` dirs. Consider `-maxdepth`, pruning, or accepting explicit paths as arguments.
+4. Filename handling is newline/whitespace-unsafe: `while read l` splits on newlines and mangles backslashes; `find` should use `-print0` with `read -r -d ''`.
+5. Usage error exits 0; exit non-zero (e.g. 2) on invalid arguments so callers can detect misuse.
+6. `find_target_dirs`/`remove_everything` duplicate the search pipeline; factor the gated walk into one helper.
+
+## bin/chromium-clean
+
+**Description:** Starts Chromium with a throwaway profile in a per-uuid directory under `~/tmp/chromium-tmp-dir`, then prunes profile directories older than 2 days.
+
+**Features:**
+
+- Generates a fresh `uuidgen` id per run and uses it as `--user-data-dir`, giving a clean-session browser (no bookmarks/logins persist).
+- Backgrounds Chromium with all streams (`2>/dev/null 1>/dev/null </dev/null`) detached, so the script exits immediately.
+- `cleanup_old` recursively removes directories selected by `find -ctime +2`; this includes nested directories and potentially the search root, not just profile roots.
+
+**Illustrative example** (illustrative, not a recorded invocation):
+
+```bash
+chromium-clean   # opens a fresh Chromium session; profile lives at
+                 # ~/tmp/chromium-tmp-dir/<uuid>; cleanup runs at launch
+```
+
+**Deprecation assessment: no evidence of deprecation; tracked for PATH use.**
+
+Evidence:
+
+- Tracked at `tracked:15` with a live symlink at `home/.local/bin/chromium-clean` → `../../../bin/chromium-clean`, per the AGENTS.md `bin/` + `home/.local/bin/` pattern.
+- Touched in commits `d246a2a` and `f260678` ("Auto clean chromium-clean old profiles"); no `TODO.md` entry and no references from other scripts or docs.
+
+**Issues and improvements:**
+
+1. Unquoted expansion: `--user-data-dir=${user_data_dir}` is unquoted, unlike the sibling `bin/chromium-profile` which quotes it. A home directory containing whitespace or glob characters can split or expand the argument; quote the full assignment.
+2. No dependency checks: it calls `uuidgen` and `chromium` unguarded, while `bin/chromium-profile` checks `command -v chromium`; a missing binary fails silently with all output discarded.
+3. No argument passthrough (`"$@"`), so URLs/flags cannot be forwarded; `bin/chromium-profile` does pass `"$@"` through. Add it for consistency.
+4. `cleanup_old` examines every directory recursively, including the root and nested profile directories. It can remove parts of active profiles or the root when their directory metadata is old; `ctime` does not establish that a profile is unused. Restrict selection to direct profile directories and explicitly protect active sessions.
+5. `-exec rm -rf {} \;` spawns one `rm` per directory; `-exec rm -rf {} +` or `-delete` would be cheaper. Cosmetic at these volumes.
+6. Diverges from `bin/chromium-profile`'s Hyprland Wayland workaround (`--disable-features=WaylandWpColorManagerV1`, per the cited Hyprland discussion); decide whether the clean variant should carry the same flag.
+
+## bin/chromium-profile
+
+**Description:** Starts Chromium with a named persistent profile directory (`~/tmp/chromium-profile-dir/<name>`), selected via the `argv[0]` prefix of a `chromium-<name>` symlink.
+
+**Features:**
+
+- Derives `profile_name` from `${0#*-}`, so a symlink named `chromium-personal` opens a "personal" profile; passes `"$@"` through.
+- Checks `command -v chromium` before launch and exits 1 if absent.
+- Includes the Hyprland Wayland color workaround `--disable-features=WaylandWpColorManagerV1` (cites hyprwm/Hyprland discussion #11961).
+- Backgrounds Chromium detached with all streams discarded (`2>/dev/null 1>/dev/null </dev/null &`).
+
+**Illustrative example** (illustrative, not a recorded invocation):
+
+```bash
+ln -s ../../../bin/chromium-profile ~/.local/bin/chromium-NAME
+chromium-NAME https://example.com   # opens the named profile
+```
+
+**Deprecation assessment: no evidence of deprecation; tracked for PATH use.**
+
+Evidence:
+
+- Tracked at `tracked:16` with a live symlink `home/.local/bin/chromium-profile` → `../../../bin/chromium-profile`, per the AGENTS.md `bin/` + `home/.local/bin/` pattern.
+- Documented in `docs/browser.md:38` as the helper for `chromium-<name>` profile links; referenced in `bin/teams` comments via the same `~/tmp/chromium-profile-dir` convention. No `TODO.md` entry.
+
+**Issues and improvements:**
+
+1. Profile-name parsing `${0#*-}` truncates at the first dash: a a `chromium-NAME-EXTRA` symlink yields `NAME-EXTRA`, while a dash in an absolute invocation's parent directory can corrupt the name. Also, invoking it as bare `chromium-profile` silently creates a profile literally named "profile". Consider `basename` + explicit prefix check, or an argument-based name.
+2. The `[ -z "${profile_name}" ]` guard is effectively unreachable: `${0#*-}` can be empty, for example when invoked under the name `chromium-`, but the guard does not catch the common misuse cases above.
+3. All Chromium streams are discarded and it is backgrounded after `exec`, so launch failures (e.g. a second instance hitting the profile's singleton lock) fail silently with no exit status. At minimum log a hint when the profile dir already has a running session.
+4. Consistency nit vs. sibling `bin/chromium-clean`: this script quotes `--user-data-dir` and passes `"$@"`, but lacks cleanup of stale profile dirs; acceptable, since named profiles are meant to persist.
+
+## bin/clean-tmp
+
+**Description:** Moves direct children of `~/tmp` and `~/Downloads` older than 30 days into a sibling `.trash` directory — reversible aging instead of deletion.
+
+**Features:**
+
+- `clean()` creates `<dir>/.trash`, lists direct children older than 30 days (`find -mindepth 1 -maxdepth 1 -mtime +30`), prunes the `.trash` dir itself via `-path`/`-prune`, then `mv`s each hit into `.trash`, echoing each path first.
+- Runs against two hardcoded roots: `${HOME}/tmp` and `${HOME}/Downloads`.
+- No deletion, no recursion — only top-level entries are aged; contents of aged directories move with the directory.
+
+**Illustrative example** (illustrative, not a recorded invocation):
+
+```bash
+clean-tmp   # moves ~/tmp/foo (mtime > 30d) to ~/tmp/.trash/foo
+            # same for ~/Downloads; prints each moved path
+```
+
+**Deprecation assessment: no evidence of deprecation; tracked for PATH use.**
+
+Evidence:
+
+- Tracked at `tracked:17` (`.local/bin/clean-tmp`) with a live symlink at `home/.local/bin/clean-tmp` → `../../../bin/clean-tmp`, per the AGENTS.md `bin/` + `home/.local/bin/` pattern.
+- No `TODO.md` entry and no references from other scripts, configs, or docs (repo-wide search finds only the `tracked` line).
+
+**Issues and improvements:**
+
+1. Dead argument passthrough: `main "${@}"` forwards arguments, but `main` never uses `$@` and the search roots are hardcoded. Either honor `"$@"` as optional override directories or drop the forwarding to avoid implying configurability.
+2. Newline-unsafe: findings are captured into one variable and fed through `while IFS= read -r` over `<<<`, so filenames containing newlines split into bogus entries. Use `find -print0` with `while IFS= read -r -d ''`, or `find -exec mv -v {} "${trash_dir}" +`.
+3. Missing roots are created by `mkdir -p`, even if they did not exist beforehand. If this is unintended, check that each root exists before creating its `.trash`.
+4. Unconditional `mkdir -p "${trash_dir}"`: creates both `.trash` directories on every run even when nothing will move. Harmless but noisy; create it lazily on first actual move.
+5. `-path "${2}"` performs glob matching, so a `.trash` path containing `*`/`?` could prune unexpected entries. Edge case; `-samefile` or an escaped pattern would be exact.
+6. A destination name collision can overwrite an existing file in `.trash` without prompting. Detect collisions or use a safe unique-name policy before moving.
+
+## bin/coolname
+
+**Description:** Python3 generator that prints 10 random pronounceable pseudo-names of strictly alternating consonants/vowels; length is an optional argv override (default 6).
+
+**Features:**
+
+- `generate_pronounceable_name(length)` builds a name by strictly alternating consonant/vowel characters from fixed alphabet strings, seeded by a random first letter class.
+- CLI: optional first argument sets name length; non-integer input falls back to default 6 with a warning on stdout.
+- Prints 10 names per invocation; exposed on `PATH` via `home/.local/bin/coolname` symlink (listed in `tracked:59`).
+
+**Illustrative example** (illustrative — not a real invocation from this repo):
+
+```console
+$ coolname 8
+bevoxuca
+kaxidavo
+...
+```
+
+**Deprecation assessment: no evidence of deprecation; actively listed as a PATH tool.**
+
+Evidence:
+
+- Listed in [`tracked`](tracked) line 59 (`.local/bin/coolname`); symlink present in `home/.local/bin/` pointing at `../../../bin/coolname`.
+- Not mentioned in `TODO.md`, `README.md`, or `docs/`; no X11-era dependencies (pure stdlib Python, no external tools).
+
+**Issues and improvements:**
+
+1. No length validation beyond `ValueError`: negative or zero argv length is accepted silently and prints 10 blank lines (`range(negative)` is empty). Reject `length < 1` with the same fallback message.
+2. Warning goes to stdout, mixing diagnostics with generated names; use `sys.stderr` so output stays pipeable (`coolname 6 > names.txt`).
+3. The strict alternation means every name is exactly `CVCV…` or `VCVC…` — acceptable for a novelty tool, but a comment would document that the "pronounceable" claim is limited to this pattern (no digraphs like `th`/`sh`).
+4. Trivial script; no shebang-portability or policy concerns (Wayland-only policy unaffected). Minor: `random` is fine here since names are not secrets; no change needed.

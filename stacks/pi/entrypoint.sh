@@ -10,4 +10,4 @@ if [ ! -x "${HOME}/.local/bin/pi" ]; then
   curl -fsSL https://pi.dev/install.sh | setsid -w sh
 fi
 
-exec "${HOME}/.local/bin/pi" "$@"
+exec "${HOME}/.local/bin/pi" --extension /usr/local/lib/pi-nvim.ts "$@"

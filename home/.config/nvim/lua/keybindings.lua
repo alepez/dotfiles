@@ -12,6 +12,41 @@ local function custom_hover()
   end
 end
 
+-- Send a file/line reference to the running Pi session.
+vim.api.nvim_create_user_command('Pi', function(opts)
+  local file = vim.fn.fnamemodify(vim.api.nvim_buf_get_name(0), ':.')
+  if file == '' then
+    vim.notify('Pi requires a named file', vim.log.levels.ERROR)
+    return
+  end
+
+  local socket = vim.env.PI_NVIM_SOCKET
+  if not socket or socket == '' then
+    vim.notify('Set PI_NVIM_SOCKET to the Pi socket path', vim.log.levels.ERROR)
+    return
+  end
+  local prompt = string.format(
+    'In %s, inspect lines %d-%d%s', file, tonumber(opts.line1), tonumber(opts.line2),
+    opts.args ~= '' and (': ' .. opts.args) or '.'
+  )
+  local pipe = vim.uv.new_pipe(false)
+  pipe:connect(socket, function(err)
+    if err then
+      pipe:close()
+      vim.schedule(function() vim.notify('Could not connect to Pi: ' .. err, vim.log.levels.ERROR) end)
+      return
+    end
+    pipe:write(prompt .. '\n', function(write_err)
+      pipe:close()
+      if write_err then
+        vim.schedule(function() vim.notify('Could not send prompt to Pi: ' .. write_err, vim.log.levels.ERROR) end)
+      else
+        vim.schedule(function() vim.notify('Sent line reference to Pi') end)
+      end
+    end)
+  end)
+end, { range = true, nargs = '*' })
+
 -- LSP, declaration
 nm('gD', '<Cmd>lua vim.lsp.buf.declaration()<CR>')
 
