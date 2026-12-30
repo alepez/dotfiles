@@ -14,7 +14,6 @@ services:
       HOME: /home/alepez
       XDG_CONFIG_HOME: /home/alepez/.config
       XDG_CACHE_HOME: /home/alepez/.cache
-      OLLAMA_BASE_URL: http://ollama:11434
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}

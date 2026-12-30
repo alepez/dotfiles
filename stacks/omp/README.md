@@ -16,17 +16,10 @@ stacks --profile=foo omp
 The current directory is mounted read-write at `/workspace`. Files created or
 edited by Oh My Pi stay in the project directory and retain your host ownership.
 
+The container user `alepez` has passwordless `sudo`.
+
 The first run installs `omp` with the official installer into the persisted
 home directory. Later runs reuse that binary.
-
-The container joins the existing `shai-ap_default` network and reaches the
-running `shai-ap-ollama-1` container as `http://ollama:11434`. Verify discovery
-or select a model with:
-
-```sh
-stacks omp models ollama
-stacks omp --model ollama/<model>
-```
 
 No port is published and the stack never starts a background service.
 
